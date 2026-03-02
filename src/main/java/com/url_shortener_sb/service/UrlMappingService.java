@@ -1,21 +1,31 @@
 package com.url_shortener_sb.service;
 
+import com.url_shortener_sb.dtos.ClickEventDTO;
 import com.url_shortener_sb.dtos.UrlMappingDTO;
+import com.url_shortener_sb.models.ClickEvent;
 import com.url_shortener_sb.models.UrlMapping;
 import com.url_shortener_sb.models.User;
+import com.url_shortener_sb.repository.ClickEventRepository;
 import com.url_shortener_sb.repository.UrlMappingRepository;
 import lombok.AllArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.List;
+import java.util.Map;
 import java.util.Random;
+import java.util.stream.Collectors;
 
 @Service
-
 public class UrlMappingService {
 
 
+    @Autowired
     private UrlMappingRepository urlMappingRepository;
+    @Autowired
+    private ClickEventRepository clickEventRepository;
 
     public UrlMappingService(UrlMappingRepository urlMappingRepository) {
         this.urlMappingRepository = urlMappingRepository;
@@ -30,7 +40,7 @@ public class UrlMappingService {
         urlMapping.setUser(user);
         urlMapping.setCreatedDate(LocalDateTime.now());
         UrlMapping savedUrlMapping = urlMappingRepository.save(urlMapping);
-        return convertToDTO(urlMapping);
+        return convertToDTO(savedUrlMapping);
     }
 
     private UrlMappingDTO convertToDTO(UrlMapping urlMapping) {
@@ -38,7 +48,7 @@ public class UrlMappingService {
         urlMappingDTO.setId(urlMapping.getId());
         urlMappingDTO.setOriginalUrl(urlMapping.getOriginalUrl());
         urlMappingDTO.setShortUrl(urlMapping.getShortUrl());
-        urlMappingDTO.getClickCount(urlMapping.getClickCount());
+        urlMappingDTO.setClickCount(urlMapping.getClickCount());
         urlMappingDTO.setCreatedAt(urlMapping.getCreatedDate());
         urlMappingDTO.setUserName(urlMapping.getUser().getUserName());
         return urlMappingDTO;
@@ -53,5 +63,48 @@ public class UrlMappingService {
         }
 
         return shortUrl.toString();
+    }
+
+    public List<UrlMappingDTO> getUrlByUser(User user) {
+        return null;
+    }
+
+    public List<ClickEventDTO> getClickEventsByDate(String shortUrl, LocalDateTime start, LocalDateTime end) {
+        UrlMapping urlMapping = urlMappingRepository.findByShortUrl(shortUrl);
+        if(urlMapping != null){
+            return clickEventRepository.findByUrlMappingAndClickDateBetween(urlMapping, start, end).stream()
+                    .collect(Collectors.groupingBy(click->click.getClickDate().toLocalDate(), Collectors.counting()))
+                    .entrySet().stream()
+                    .map(entry -> {
+                        ClickEventDTO clickEventDTO = new ClickEventDTO();
+                        clickEventDTO.setClickDate(entry.getKey());
+                        clickEventDTO.setCount(entry.getValue());
+                        return clickEventDTO;
+                    })
+                    .collect(Collectors.toList());
+        }
+        return null;
+    }
+
+    public Map<LocalDate, Long> getTotalClicksByUserAndDate(User user, LocalDate start, LocalDate end) {
+        List<UrlMapping> urlMappings = urlMappingRepository.findByUser(user);
+        List<ClickEvent> clickEvents = clickEventRepository.findByUrlMappingInAndClickDateBetween(urlMappings, start.atStartOfDay(), end.plusDays(1).atStartOfDay());
+        return clickEvents.stream()
+                .collect(Collectors.groupingBy(click->click.getClickDate().toLocalDate(), Collectors.counting()));
+    }
+
+    public UrlMapping getOriginalUrl(String shortUrl) {
+        UrlMapping urlMapping = urlMappingRepository.findByShortUrl(shortUrl);
+        if(urlMapping != null){
+            urlMapping.setClickCount(urlMapping.getClickCount() + 1);
+            urlMappingRepository.save(urlMapping);
+
+            //record click event
+            ClickEvent clickEvent = new ClickEvent();
+            clickEvent.setClickDate(LocalDateTime.now());
+            clickEvent.setUrlMapping(urlMapping);
+            clickEventRepository.save(clickEvent);
+        }
+        return urlMapping;
     }
 }
